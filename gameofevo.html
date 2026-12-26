@@ -288,6 +288,11 @@ details{border-block:2px solid #deb879;padding:10px 0}summary{cursor:pointer}det
      <small id="selectionTip">Dotknij pikseli na rysunku. Dotknij ponownie, żeby usunąć piksel z zaznaczenia.</small>
     </section>
     <section id="controls">
+<strong>Widok i rozmiar</strong>
+<label>Przybliżenie oceanu <output id="zoomVal"></output><input id="zoomWorld" type="range" min="50" max="250" step="10"></label>
+<label>Rozmiar komórki <output id="sizeVal"></output><input id="cellSize" type="range" min="50" max="500" step="10"></label>
+<button id="normalSize">Przywróć oba do 100%</button>
+<small>Na mapie użyj kółka myszy do zmiany widoku. Z klawiszem Shift zmienisz rozmiar komórki.</small>
 <strong>Ruch i jedzenie</strong>
 <label>Długość kroku <output id="stepOut"></output><input id="step" type="range" min="1" max="50"></label>
 <label class="row"><input id="diag" type="checkbox"> Ruch po skosie (45°)</label>
@@ -751,12 +756,24 @@ function place(a,x,y){
  a.x=clamp((x-17)/(playfield.width-34),0,1)*WW;
  a.y=clamp((y-17)/(playfield.height-34),0,1)*HH
 }
+let view={x:0,y:0,z:1};
+const factor=a=>a===who()?game.options.cellSize/100:1;
 function render(){
  if(!waterBG)return;
- use(playfield);stamp(waterBG,0,0);dots();
+ use(playfield);
+ const w=playfield.width,h=playfield.height,z=game.options.zoomWorld/100,u=pos(who());
+ if(!drag||view.z!==z){
+  const center=(v,n)=>z<=1?n/2:clamp(v,n/(2*z),n-n/(2*z));
+  view={x:round(w/2-z*center(u.x,w)),y:round(h/2-z*center(u.y,h)),z}
+ }
+ p.setTransform(z,0,0,z,view.x,view.y);
+ for(let i=z<1?-1:0;i<=(z<1?1:0);i++)for(let j=z<1?-1:0;j<=(z<1?1:0);j++){
+  p.save();p.translate(i===1?2*w:0,j===1?2*h:0);p.scale(i?-1:1,j?-1:1);stamp(waterBG,0,0);p.restore()
+ }
+ dots();
  for(let a of items()){
  let b=sprite(findModel(a.id||0)),v=pos(a);
- stamp(b.img,v.x-b.cx,v.y-b.cy)
+ let f=factor(a);p.drawImage(b.img,v.x-(b.cx+.5)*f+.5,v.y-(b.cy+.5)*f+.5,N*f,N*f)
  }
 }
 function release(m,n){
@@ -775,13 +792,13 @@ function release(m,n){
 }
 function pointer(e){
  let r=playfield.getBoundingClientRect();
- return {x:(e.clientX-r.left)*playfield.width/r.width,y:(e.clientY-r.top)*playfield.height/r.height}
+ return {x:((e.clientX-r.left)*playfield.width/r.width-view.x)/view.z,y:((e.clientY-r.top)*playfield.height/r.height-view.y)/view.z}
 }
 playfield.onpointerdown=e=>{
  if(activePanel)return;
  let v=pointer(e),a=items().reverse().find(a=>{
  let b=sprite(findModel(a.id||0)),r=pos(a);
- return dist(r.x-v.x,r.y-v.y)<=max(10,b.rad+4)
+ return dist(r.x-v.x,r.y-v.y)<=max(10/view.z,b.rad*factor(a)+4)
  });
  if(!a)return;
  drag={a,dx:pos(a).x-v.x,dy:pos(a).y-v.y,id:e.pointerId};
@@ -791,12 +808,12 @@ playfield.onpointermove=e=>{
  if(!drag||drag.id!==e.pointerId)return;
  let v=pointer(e);let start=pos(drag.a);place(drag.a,v.x+drag.dx,v.y+drag.dy);if(drag.a===who())eat(start.x,start.y,pos(who()).x,pos(who()).y);render();scheduleSave()
 };
-playfield.onpointerup=playfield.onpointercancel=playfield.onlostpointercapture=()=>{if(drag)saveNow();drag=null};
+playfield.onpointerup=playfield.onpointercancel=playfield.onlostpointercapture=()=>{if(drag){drag=null;render();saveNow()}};
 const dirs={w:[0,-1],s:[0,1],a:[-1,0],d:[1,0],arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]};
 let pending=null;
 function setupOptions(){
  const a=game.options||{};
- game.options={step:Number.isInteger(a.step)&&a.step>=1&&a.step<=50?a.step:2,diag:a.diag!==false,enabled:a.enabled===true,density:Number.isInteger(a.density)&&a.density>=0&&a.density<=10?a.density:5,foodColor:typeof a.foodColor==='string'&&/^#[a-f0-9]{6}$/i.test(a.foodColor)?a.foodColor:'#ffbb32'};
+ game.options={zoomWorld:Number.isInteger(a.zoomWorld)?clamp(a.zoomWorld,50,250):100,cellSize:Number.isInteger(a.cellSize)?clamp(a.cellSize,50,500):100,step:Number.isInteger(a.step)&&a.step>=1&&a.step<=50?a.step:2,diag:a.diag!==false,enabled:a.enabled===true,density:Number.isInteger(a.density)&&a.density>=0&&a.density<=10?a.density:5,foodColor:typeof a.foodColor==='string'&&/^#[a-f0-9]{6}$/i.test(a.foodColor)?a.foodColor:'#ffbb32'};
  for(let k of Object.keys(game.options)){
   let el=$(k),flag=typeof game.options[k]==='boolean';
   el[flag?'checked':'value']=game.options[k];
@@ -811,6 +828,8 @@ function setupOptions(){
  else if(game.food.length!==game.options.density*12)scatter()
 }
 function indicators(){
+ $('zoomVal').textContent=game.options.zoomWorld+'%';
+ $('sizeVal').textContent=game.options.cellSize+'%';
  $('stepOut').textContent=game.options.step+' px';
  $('densityOut').textContent=game.options.density+' / 10';
  $('foodControls').hidden=!game.options.enabled
@@ -831,7 +850,7 @@ function eat(x,y,x2,y2){
  let dx=x2-x,dy=y2-y;
  for(let f of game.food){
   let v=pos(f),t=clamp(((v.x-x)*dx+(v.y-y)*dy)/(dx*dx+dy*dy||1),0,1);
-  if(dist(v.x-x-t*dx,v.y-y-t*dy)<=sprite(game.models[0]).rad+2){
+  if(dist(v.x-x-t*dx,v.y-y-t*dy)<=sprite(game.models[0]).rad*factor(who())+2){
    for(let j=0;j<20;j++){
     f.x=ri(1,WW-1);f.y=ri(1,HH-1);f.tone=rand();v=pos(f);
     if(dist(v.x-x2,v.y-y2)>25)break
@@ -856,6 +875,14 @@ function keyRelease(k){
  if(!game.options.diag||!pair.length){nudge(k);return}
  pending={k,pair,at:performance.now(),timer:setTimeout(()=>{pending=null;nudge(k)},90)}
 }
+
+$('normalSize').onclick=()=>{for(const key of ['zoomWorld','cellSize']){$(key).value=100;$(key).oninput()}};
+playfield.onwheel=e=>{
+ if(activePanel||e.ctrlKey||e.metaKey)return;
+ e.preventDefault();let k=e.shiftKey?'cellSize':'zoomWorld';
+ $(k).value=clamp(game.options[k]+(e.deltaY<0?10:-10),50,k==='cellSize'?500:250);
+ $(k).oninput()
+};
 
 const icons={
  pen:'M4 16L16 4l4 4L8 20l-5 1z M13 7l4 4M4 16l4 4',
