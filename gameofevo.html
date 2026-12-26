@@ -261,7 +261,7 @@ details{border-block:2px solid #deb879;padding:10px 0}summary{cursor:pointer}det
      <button data-tool="fill" title="Wypełnij obszar (F)" aria-label="Wypełnij"><i data-icon="fill"></i></button>
      <button data-tool="pick" title="Pobierz kolor (I)" aria-label="Pobierz kolor"><i data-icon="pick"></i></button>
     </div>
-    <div id="sheet"><canvas id="board" width="990" height="990" aria-label="Plansza rysowania 33 na 33 piksele"></canvas></div>
+    <div id="sheet"><canvas id="board" width="990" height="990" aria-label="Plansza rysowania 99 na 99 piksele"></canvas></div>
     <div class="bar" id="bar">
      <button id="undo" aria-label="Cofnij" title="Cofnij"><i data-icon="undo"></i></button>
      <button id="redo" aria-label="Ponów" title="Ponów"><i data-icon="redo"></i></button>
@@ -288,11 +288,9 @@ details{border-block:2px solid #deb879;padding:10px 0}summary{cursor:pointer}det
      <small id="selectionTip">Dotknij pikseli na rysunku. Dotknij ponownie, żeby usunąć piksel z zaznaczenia.</small>
     </section>
     <section id="controls">
-<strong>Widok i rozmiar</strong>
-<label>Przybliżenie oceanu <output id="zoomVal"></output><input id="zoomWorld" type="range" min="50" max="250" step="10"></label>
-<label>Rozmiar komórki <output id="sizeVal"></output><input id="cellSize" type="range" min="50" max="500" step="10"></label>
-<button id="normalSize">Przywróć oba do 100%</button>
-<small>Na mapie użyj kółka myszy do zmiany widoku. Z klawiszem Shift zmienisz rozmiar komórki.</small>
+<strong>Plansza 99 × 99</strong>
+<label>Średnica komórki <output id="diamVal"></output><input type="range" min="17" max="81" step="2" id="diameter"></label>
+<small>Większa błona daje więcej kratek w środku. Rysunki zostają na swoich miejscach. Powiększ widok przyciskiem +, przesuwaj dwoma palcami lub ze spacją.</small>
 <strong>Ruch i jedzenie</strong>
 <label>Długość kroku <output id="stepOut"></output><input id="step" type="range" min="1" max="50"></label>
 <label class="row"><input id="diag" type="checkbox"> Ruch po skosie (45°)</label>
@@ -623,16 +621,34 @@ const emptyHeart=tile(13,12);
 }
 
 /* Warstwy rysunku i nazwane zbiory współrzędnych. */
-const N=33,M=16,mid=M*N+M,blank=()=>Array(N*N).fill(''),clone=x=>JSON.parse(JSON.stringify(x));
+const N=99,M=49,mid=M*N+M,blank=()=>Array(N*N).fill(''),clone=x=>JSON.parse(JSON.stringify(x));
 const base=blank(),colors=['#fff5d8','#ffce46','#ff9136','#f5553f','#b52d50','#ed68a3','#b681ee','#7246bb','#3993ef','#43e1d3','#66c358','#bbdc48','#a76b43','#695047','#3d364e','#201b2b'];
-for(let y=-8;y<=8;y++)for(let x=-8;x<=8;x++){
- const d=dist(x,y);if(d>8.38)continue;
- const l=y+.58*x;
+function membrane(size){
+ base.fill('');
+ const R=(size-1)/2;
+ for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++){
+ const d=dist(x,y)-R+8;if(d>8.38)continue;
+ const l=(y+.58*x)*8/R;
  base[mid+x+y*N]=d>7.38?'#153b51':d>6.36?(l<-1?'#bdfff2':l>4?'#218aad':'#48dbd1'):d>5.33?(l>1?'#43d7d1':'#70fae1'):l<-4?'#d9fff0':l>4?'#69dadb':l>1?'#8aeee1':'#aaf9e6';
 }
-for(let [x,y] of [[-5,-3],[-4,-4],[-3,-4],[-3,-5],[-5,-2],[3,4],[4,3]])base[mid+x+y*N]='#fafff2';
+for(let [x,y] of [[-5,-3],[-4,-4],[-3,-4],[-3,-5],[-5,-2],[3,4],[4,3]])base[mid+round(x*R/8)+round(y*R/8)*N]='#fafff2';
+}
+membrane(51);
+function upgrade(s){
+ if(!s?.models?.length)return false;
+ if(s.models[0].pixels.length===1089){
+ const convert=i=>mid+(i%33-16)+(floor(i/33)-16)*N;
+ for(let m of s.models){
+ if(m.pixels.length!==1089)return false;
+ let next=blank();m.pixels.forEach((v,i)=>next[convert(i)]=v);m.pixels=next;
+ for(let group of m.groups)group.ids=group.ids.map(convert)
+ }
+ s.diameter=17
+ }
+ return Number.isInteger(s.diameter)&&s.diameter>=17&&s.diameter<=81&&s.diameter%2===1&&validGame(s)
+}
 function project(id,name,role){return {id,name,role,pixels:blank(),groups:[],speed:29,sight:99}}
-function initial(){return {models:[project(0,'Moja komórka','self')],next:1,actors:[],player:{x:SX,y:SY,hp:3,score:0},protection:false,food:[],time:0}}
+function initial(){return {diameter:51,models:[project(0,'Moja komórka','self')],next:1,actors:[],player:{x:SX,y:SY,hp:3,score:0},protection:false,food:[],time:0}}
 let game=initial();
 function findModel(id){return game.models.find(b=>b.id===id)}
 const who=()=>game.player;
@@ -721,7 +737,7 @@ function sprite(m){
   x0=min(x0,x);y0=min(y0,y);x1=max(x1,x);y1=max(y1,y)
  }
  let cx=m.id?round((x0+x1)/2):M,cy=m.id?round((y0+y1)/2):M;
- let pack={img,cx,cy,rad:clamp(round(max(y1-y0,x1-x0)*.43),3,14),foot:y1-cy};
+ let pack={img,cx,cy,rad:clamp(round(max(y1-y0,x1-x0)*.43),3,48),foot:y1-cy};
  spriteCache.set(m.id,pack);return pack
 }
 function validGame(s){
@@ -740,7 +756,12 @@ const $=id=>document.getElementById(id),playfield=$('playfield'),held=new Set();
 let activePanel='',waterBG,drag=null;
 function resetKeys(){drag=null;held.clear();cancelMove()}
 function retireEmpty(){game.actors=game.actors.filter(a=>usable(findModel(a.id)))}
-function resetMap(){retireEmpty();spriteCache.clear();resetKeys();setupOptions()}
+function resetMap(){retireEmpty();spriteCache.clear();resetKeys();setupOptions();setDiameter(game.diameter)}
+function setDiameter(n){
+ game.diameter=n;membrane(n);invalidate(game.models[0]);
+ $('diameter').value=n;$('diamVal').textContent=n+' px';
+}
+$('diameter').oninput=()=>{setDiameter(+$('diameter').value);drawBoard();scheduleSave()};
 function repaintHUD(){}
 function generate(){}
 function resizePlay(){
@@ -749,31 +770,21 @@ function resizePlay(){
  waterBG=scenery(playfield.width,playfield.height,0);render()
 }
 function items(){return [who(),...game.actors]}
+function margin(a){return a===who()?max(17,(game.diameter+1)/2):17}
 function pos(a){
- return {x:round(17+a.x/WW*(playfield.width-34)),y:round(17+a.y/HH*(playfield.height-34))}
+ let m=margin(a);
+ return {x:round(m+a.x/WW*(playfield.width-2*m)),y:round(m+a.y/HH*(playfield.height-2*m))}
 }
-function place(a,x,y){
- a.x=clamp((x-17)/(playfield.width-34),0,1)*WW;
- a.y=clamp((y-17)/(playfield.height-34),0,1)*HH
+function place(a,x,y){let m=margin(a);
+ a.x=clamp((x-m)/(playfield.width-2*m),0,1)*WW;
+ a.y=clamp((y-m)/(playfield.height-2*m),0,1)*HH
 }
-let view={x:0,y:0,z:1};
-const factor=a=>a===who()?game.options.cellSize/100:1;
 function render(){
  if(!waterBG)return;
- use(playfield);
- const w=playfield.width,h=playfield.height,z=game.options.zoomWorld/100,u=pos(who());
- if(!drag||view.z!==z){
-  const center=(v,n)=>z<=1?n/2:clamp(v,n/(2*z),n-n/(2*z));
-  view={x:round(w/2-z*center(u.x,w)),y:round(h/2-z*center(u.y,h)),z}
- }
- p.setTransform(z,0,0,z,view.x,view.y);
- for(let i=z<1?-1:0;i<=(z<1?1:0);i++)for(let j=z<1?-1:0;j<=(z<1?1:0);j++){
-  p.save();p.translate(i===1?2*w:0,j===1?2*h:0);p.scale(i?-1:1,j?-1:1);stamp(waterBG,0,0);p.restore()
- }
- dots();
+ use(playfield);stamp(waterBG,0,0);dots();
  for(let a of items()){
  let b=sprite(findModel(a.id||0)),v=pos(a);
- let f=factor(a);p.drawImage(b.img,v.x-(b.cx+.5)*f+.5,v.y-(b.cy+.5)*f+.5,N*f,N*f)
+ stamp(b.img,v.x-b.cx,v.y-b.cy)
  }
 }
 function release(m,n){
@@ -792,13 +803,13 @@ function release(m,n){
 }
 function pointer(e){
  let r=playfield.getBoundingClientRect();
- return {x:((e.clientX-r.left)*playfield.width/r.width-view.x)/view.z,y:((e.clientY-r.top)*playfield.height/r.height-view.y)/view.z}
+ return {x:(e.clientX-r.left)*playfield.width/r.width,y:(e.clientY-r.top)*playfield.height/r.height}
 }
 playfield.onpointerdown=e=>{
  if(activePanel)return;
  let v=pointer(e),a=items().reverse().find(a=>{
  let b=sprite(findModel(a.id||0)),r=pos(a);
- return dist(r.x-v.x,r.y-v.y)<=max(10/view.z,b.rad*factor(a)+4)
+ return dist(r.x-v.x,r.y-v.y)<=max(10,b.rad+4)
  });
  if(!a)return;
  drag={a,dx:pos(a).x-v.x,dy:pos(a).y-v.y,id:e.pointerId};
@@ -808,12 +819,12 @@ playfield.onpointermove=e=>{
  if(!drag||drag.id!==e.pointerId)return;
  let v=pointer(e);let start=pos(drag.a);place(drag.a,v.x+drag.dx,v.y+drag.dy);if(drag.a===who())eat(start.x,start.y,pos(who()).x,pos(who()).y);render();scheduleSave()
 };
-playfield.onpointerup=playfield.onpointercancel=playfield.onlostpointercapture=()=>{if(drag){drag=null;render();saveNow()}};
+playfield.onpointerup=playfield.onpointercancel=playfield.onlostpointercapture=()=>{if(drag)saveNow();drag=null};
 const dirs={w:[0,-1],s:[0,1],a:[-1,0],d:[1,0],arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]};
 let pending=null;
 function setupOptions(){
  const a=game.options||{};
- game.options={zoomWorld:Number.isInteger(a.zoomWorld)?clamp(a.zoomWorld,50,250):100,cellSize:Number.isInteger(a.cellSize)?clamp(a.cellSize,50,500):100,step:Number.isInteger(a.step)&&a.step>=1&&a.step<=50?a.step:2,diag:a.diag!==false,enabled:a.enabled===true,density:Number.isInteger(a.density)&&a.density>=0&&a.density<=10?a.density:5,foodColor:typeof a.foodColor==='string'&&/^#[a-f0-9]{6}$/i.test(a.foodColor)?a.foodColor:'#ffbb32'};
+ game.options={step:Number.isInteger(a.step)&&a.step>=1&&a.step<=50?a.step:2,diag:a.diag!==false,enabled:a.enabled===true,density:Number.isInteger(a.density)&&a.density>=0&&a.density<=10?a.density:5,foodColor:typeof a.foodColor==='string'&&/^#[a-f0-9]{6}$/i.test(a.foodColor)?a.foodColor:'#ffbb32'};
  for(let k of Object.keys(game.options)){
   let el=$(k),flag=typeof game.options[k]==='boolean';
   el[flag?'checked':'value']=game.options[k];
@@ -828,8 +839,6 @@ function setupOptions(){
  else if(game.food.length!==game.options.density*12)scatter()
 }
 function indicators(){
- $('zoomVal').textContent=game.options.zoomWorld+'%';
- $('sizeVal').textContent=game.options.cellSize+'%';
  $('stepOut').textContent=game.options.step+' px';
  $('densityOut').textContent=game.options.density+' / 10';
  $('foodControls').hidden=!game.options.enabled
@@ -850,7 +859,7 @@ function eat(x,y,x2,y2){
  let dx=x2-x,dy=y2-y;
  for(let f of game.food){
   let v=pos(f),t=clamp(((v.x-x)*dx+(v.y-y)*dy)/(dx*dx+dy*dy||1),0,1);
-  if(dist(v.x-x-t*dx,v.y-y-t*dy)<=sprite(game.models[0]).rad*factor(who())+2){
+  if(dist(v.x-x-t*dx,v.y-y-t*dy)<=sprite(game.models[0]).rad+2){
    for(let j=0;j<20;j++){
     f.x=ri(1,WW-1);f.y=ri(1,HH-1);f.tone=rand();v=pos(f);
     if(dist(v.x-x2,v.y-y2)>25)break
@@ -875,14 +884,6 @@ function keyRelease(k){
  if(!game.options.diag||!pair.length){nudge(k);return}
  pending={k,pair,at:performance.now(),timer:setTimeout(()=>{pending=null;nudge(k)},90)}
 }
-
-$('normalSize').onclick=()=>{for(const key of ['zoomWorld','cellSize']){$(key).value=100;$(key).oninput()}};
-playfield.onwheel=e=>{
- if(activePanel||e.ctrlKey||e.metaKey)return;
- e.preventDefault();let k=e.shiftKey?'cellSize':'zoomWorld';
- $(k).value=clamp(game.options[k]+(e.deltaY<0?10:-10),50,k==='cellSize'?500:250);
- $(k).oninput()
-};
 
 const icons={
  pen:'M4 16L16 4l4 4L8 20l-5 1z M13 7l4 4M4 16l4 4',
@@ -913,7 +914,7 @@ function updateButtons(){
  $('undo').disabled=!h.undos.length;$('redo').disabled=!h.redos.length;
  $('clear').disabled=!model.pixels.some(Boolean)&&!model.groups.length;
  $('grid').classList.toggle('active',grid);
- $('zero').textContent=scale+'×';$('in').disabled=scale===3;$('out').disabled=scale===1;
+ $('zero').textContent=scale+'×';$('in').disabled=scale===9;$('out').disabled=scale===1;
  $('counter').textContent='Zaznaczono '+selected.size+' px';
  $('applyTint').disabled=!selected.size;
  $('saveGroup').textContent=groupIndex<0?'Utwórz':'Zapisz';
@@ -939,7 +940,7 @@ function clearSelection(){
 }
 function sizeBoard(){
  if(tab==='groups'||activePanel!=='studio')return;
- let n=floor(min($('sheet').clientWidth,$('sheet').clientHeight)/N)*N;
+ let n=min($('sheet').clientWidth,$('sheet').clientHeight);
  if(!n)n=round(min($('sheet').clientWidth,$('sheet').clientHeight));
  board.style.width=board.style.height=n+'px';drawBoard()
 }
@@ -957,15 +958,15 @@ function drawBoard(){
   }
   if(selected.has(id)){
    g.fillStyle='#ffb02290';g.fillRect(u,v,step,step);
-   g.lineWidth=5;g.strokeStyle='#45263c';g.strokeRect(u+2.5,v+2.5,step-5,step-5);
-   g.lineWidth=3.5;g.strokeStyle='#fffa92';g.strokeRect(u+4,v+4,step-8,step-8)
+   g.lineWidth=3;g.strokeStyle='#45263c';g.strokeRect(u+2.5,v+2.5,step-5,step-5);
+   g.lineWidth=2;g.strokeStyle='#fffa92';g.strokeRect(u+1,v+1,step-2,step-2)
   }
   if(id===hover&&!selected.has(id)&&!gesture){g.strokeStyle='#fffbda';g.lineWidth=3;g.strokeRect(u+2,v+2,step-4,step-4)}
  }
  g.strokeStyle='#162331';g.lineWidth=5;g.strokeRect(0,0,side,side);g.restore()
 }
 function setZoom(next,cx,cy){
- let n=clamp(next,1,3),radius=N/scale/2;
+ let n=clamp(next,1,9),radius=N/scale/2;
  if(cx==null){
   cx=selected.size?lastSelected%N+.5:ox+radius;
   cy=selected.size?floor(lastSelected/N)+.5:oy+radius
@@ -1169,7 +1170,7 @@ $('speed').oninput=e=>{model.speed=+e.target.value;$('speedOut').textContent=mod
 $('vision').oninput=e=>{model.sight=+e.target.value;$('visionOut').textContent=model.sight+' px';scheduleSave()};
 creatures.forEach(([name],i)=>{
  const b=document.createElement('button'),m=project(-i-1,name,'hunter');pattern(m,i);
- let img=tile(19),ctx=img.getContext('2d');ctx.drawImage(sprite(m).img,-7,-7);
+ let img=tile(19),ctx=img.getContext('2d');ctx.drawImage(sprite(m).img,9-M,9-M);
  b.title=name;b.setAttribute('aria-label','Wzór '+name);b.append(img);$('examples').append(b);
  b.onclick=()=>{
   function replace(){let before=pack();pattern(model,i);clearSelection();remember(before);drawBoard()}
@@ -1186,7 +1187,7 @@ $('drop').onclick=()=>ask('Usunąć projekt?','Zniknie rysunek „'+model.name+'
  editModel(game.models[1]||game.models[0]);saveNow()
 });
 
-const STORAGE='ocean.save.v1';
+const STORAGE='ocean.save.v4';
 let saveTimeout,notifyTimer,lastStored=0,localOK=true,loading=false;
 function toast(message){
  $('tip').textContent=message;$('tip').hidden=false;
@@ -1239,7 +1240,7 @@ $('file').onchange=async e=>{
  try{
   if(file.size>25000000)throw Error();
   const data=JSON.parse(await file.text());
-  if(data.format!=='Mikroświat 1'||!validGame(data.game))throw Error();
+  if(data.format!=='Mikroświat 1'||!upgrade(data.game))throw Error();
   ask('Wczytać zapis?','Obecna gra zostanie zastąpiona. Liczba rysunków w zapisie wynosi '+data.game.models.length+'.',()=>install(data.game))
  }catch(err){toast('To nie jest poprawny plik zapisu gry Mikroświat.')}
 };
@@ -1279,10 +1280,10 @@ window.addEventListener('blur',unfocus);window.addEventListener('pagehide',unfoc
 document.addEventListener('visibilitychange',()=>{if(document.hidden)unfocus()});
 function init(){
  try{
-  let saved=localStorage.getItem(STORAGE);
+  let saved=localStorage.getItem(STORAGE)||localStorage.getItem('ocean.save.v1');
   if(saved){
    let s=JSON.parse(saved);
-   if(validGame(s)){game=s;model=game.models[0]}
+   if(upgrade(s)){game=s;model=game.models[0]}
   }
  }catch(err){localOK=false}
  generate();resetMap();
