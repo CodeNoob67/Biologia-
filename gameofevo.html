@@ -232,6 +232,7 @@ details{border-block:2px solid #deb879;padding:10px 0}summary{cursor:pointer}det
 #studio #results .group{white-space:normal}
 #keys,#joystick,#stats,#dash,.rLabel,.safe,#pauseMenu .safe{display:none!important}
 #playfield{cursor:grab}#playfield:active{cursor:grabbing}
+#controls output{float:right;color:#834521}#controls input[type=range]{display:block;margin-top:5px}#shade #controls input[type=color]{width:64px;padding:2px;margin-left:auto}#foodControls{display:grid;gap:8px}
 
 </style>
 </head>
@@ -286,7 +287,17 @@ details{border-block:2px solid #deb879;padding:10px 0}summary{cursor:pointer}det
      <div class="row"><input id="tint" aria-label="Kolor zaznaczonych pikseli" type="color" value="#f5553f"><button id="applyTint">Pokoloruj zaznaczenie</button></div>
      <small id="selectionTip">Dotknij pikseli na rysunku. Dotknij ponownie, żeby usunąć piksel z zaznaczenia.</small>
     </section>
-    <section id="myHint">
+    <section id="controls">
+<strong>Ruch i jedzenie</strong>
+<label>Długość kroku <output id="stepOut"></output><input id="step" type="range" min="1" max="50"></label>
+<label class="row"><input id="diag" type="checkbox"> Ruch po skosie (45°)</label>
+<small>Puść klawisz, aby zrobić krok. Puść dwa prostopadłe kierunki razem, aby ruszyć po skosie.</small>
+<label class="row"><input id="enabled" type="checkbox"> Jedzenie</label>
+<div id="foodControls"><label>Częstotliwość <output id="densityOut"></output><input id="density" type="range" min="0" max="10"></label>
+<label class="row">Kolor kropek <input type="color" id="foodColor"></label>
+<small>Zjedzona kropka pojawi się w innym miejscu.</small></div>
+</section>
+<section id="myHint">
      <strong>Moja komórka</strong>
      <small>Rysuj w środku lub poza błoną. Wszystkie dodane piksele poruszają się razem z komórką.</small>
      <button id="quickGroup" class="wide"><i data-icon="select"></i>Zaznacz i nazwij piksele</button>
@@ -722,9 +733,9 @@ function validGame(s){
 
 const $=id=>document.getElementById(id),playfield=$('playfield'),held=new Set();
 let activePanel='',waterBG,drag=null;
-function resetKeys(){drag=null;held.clear()}
+function resetKeys(){drag=null;held.clear();cancelMove()}
 function retireEmpty(){game.actors=game.actors.filter(a=>usable(findModel(a.id)))}
-function resetMap(){retireEmpty();spriteCache.clear();resetKeys();game.food=[]}
+function resetMap(){retireEmpty();spriteCache.clear();resetKeys();setupOptions()}
 function repaintHUD(){}
 function generate(){}
 function resizePlay(){
@@ -742,7 +753,7 @@ function place(a,x,y){
 }
 function render(){
  if(!waterBG)return;
- use(playfield);stamp(waterBG,0,0);
+ use(playfield);stamp(waterBG,0,0);dots();
  for(let a of items()){
  let b=sprite(findModel(a.id||0)),v=pos(a);
  stamp(b.img,v.x-b.cx,v.y-b.cy)
@@ -778,12 +789,72 @@ playfield.onpointerdown=e=>{
 };
 playfield.onpointermove=e=>{
  if(!drag||drag.id!==e.pointerId)return;
- let v=pointer(e);place(drag.a,v.x+drag.dx,v.y+drag.dy);render();scheduleSave()
+ let v=pointer(e);let start=pos(drag.a);place(drag.a,v.x+drag.dx,v.y+drag.dy);if(drag.a===who())eat(start.x,start.y,pos(who()).x,pos(who()).y);render();scheduleSave()
 };
 playfield.onpointerup=playfield.onpointercancel=playfield.onlostpointercapture=()=>{if(drag)saveNow();drag=null};
-function nudge(k){
- const v=pos(who());
- place(who(),v.x+(['d','arrowright'].includes(k)?2:['a','arrowleft'].includes(k)?-2:0),v.y+(['s','arrowdown'].includes(k)?2:['w','arrowup'].includes(k)?-2:0));render();scheduleSave()
+const dirs={w:[0,-1],s:[0,1],a:[-1,0],d:[1,0],arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]};
+let pending=null;
+function setupOptions(){
+ const a=game.options||{};
+ game.options={step:Number.isInteger(a.step)&&a.step>=1&&a.step<=50?a.step:2,diag:a.diag!==false,enabled:a.enabled===true,density:Number.isInteger(a.density)&&a.density>=0&&a.density<=10?a.density:5,foodColor:typeof a.foodColor==='string'&&/^#[a-f0-9]{6}$/i.test(a.foodColor)?a.foodColor:'#ffbb32'};
+ for(let k of Object.keys(game.options)){
+  let el=$(k),flag=typeof game.options[k]==='boolean';
+  el[flag?'checked':'value']=game.options[k];
+  el.oninput=()=>{
+   game.options[k]=flag?el.checked:k==='foodColor'?el.value:+el.value;
+   if(k==='density'||k==='enabled')scatter();
+   indicators();render();scheduleSave()
+  }
+ }
+ indicators();
+ if(!game.options.enabled)game.food=[];
+ else if(game.food.length!==game.options.density*12)scatter()
+}
+function indicators(){
+ $('stepOut').textContent=game.options.step+' px';
+ $('densityOut').textContent=game.options.density+' / 10';
+ $('foodControls').hidden=!game.options.enabled
+}
+function scatter(){
+ game.food=[];
+ for(let i=0;i<(game.options.enabled?game.options.density*12:0);i++)game.food.push({x:ri(1,WW-1),y:ri(1,HH-1),tone:rand()})
+}
+function dots(){
+ let base=game.options.foodColor;
+ for(let [i,f] of game.food.entries()){
+ let v=pos(f),t=typeof f.tone==='number'?f.tone-.5:0;
+ let col=mix(base,t<0?'#281132':'#fffada',abs(t)*.43);
+ egg(v.x,v.y,2,2,'#1630408a');egg(v.x,v.y,1,1,col)
+ }
+}
+function eat(x,y,x2,y2){
+ let dx=x2-x,dy=y2-y;
+ for(let f of game.food){
+  let v=pos(f),t=clamp(((v.x-x)*dx+(v.y-y)*dy)/(dx*dx+dy*dy||1),0,1);
+  if(dist(v.x-x-t*dx,v.y-y-t*dy)<=sprite(game.models[0]).rad+2){
+   for(let j=0;j<20;j++){
+    f.x=ri(1,WW-1);f.y=ri(1,HH-1);f.tone=rand();v=pos(f);
+    if(dist(v.x-x2,v.y-y2)>25)break
+   }
+  }
+ }
+}
+function nudge(k,k2){
+ const v=pos(who()),s=game.options.step/(k2?Math.SQRT2:1),[a,b]=dirs[k],[c,d]=k2?dirs[k2]:[0,0];
+ place(who(),v.x+(a+c)*s,v.y+(b+d)*s);
+ let end=pos(who());eat(v.x,v.y,end.x,end.y);render();scheduleSave()
+}
+function cancelMove(){if(pending)clearTimeout(pending.timer);pending=null}
+function keyRelease(k){
+ if(!held.delete(k)||activePanel)return;
+ if(pending){
+  let old=pending;cancelMove();
+  if(old.pair.includes(k)&&performance.now()-old.at<=90){nudge(old.k,k);return}
+  nudge(old.k)
+ }
+ const pair=[...held].filter(b=>dirs[b][0]*dirs[k][0]+dirs[b][1]*dirs[k][1]===0);
+ if(!game.options.diag||!pair.length){nudge(k);return}
+ pending={k,pair,at:performance.now(),timer:setTimeout(()=>{pending=null;nudge(k)},90)}
 }
 
 const icons={
@@ -886,7 +957,7 @@ function chooseTool(t,keep=false){
  tool=t;if(t==='select')$('tint').value=color;
  all('[data-tool]',b=>{b.classList.toggle('active',t===b.dataset.tool);b.setAttribute('aria-pressed',String(t===b.dataset.tool))});
  $('selection').hidden=t!=='select';$('colorPanel').hidden=t==='select';
- $('myHint').hidden=!!model.id||t==='select';$('traits').hidden=!model.id||t==='select';$('models').hidden=!model.id;
+ $('controls').hidden=!!model.id||t==='select';$('myHint').hidden=!!model.id||t==='select';$('traits').hidden=!model.id||t==='select';$('models').hidden=!model.id;
  $('brush').hidden=!['pen','rub'].includes(t);
  board.style.cursor=t==='rub'?'cell':'crosshair';
  $('props').scrollTop=0;updateButtons();drawBoard()
@@ -1171,10 +1242,10 @@ document.addEventListener('keydown',e=>{
   if(activePanel==='studio')closePanel();else openPanel('studio');return
  }
  if(activePanel)return;
- if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();nudge(k)}
+ if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();if(!e.repeat)held.add(k)}
  if(k===' '){e.preventDefault();return}
 });
-document.addEventListener('keyup',e=>{held.delete(e.key.toLowerCase());if(e.key===' ')panSpace=false});
+document.addEventListener('keyup',e=>{keyRelease(e.key.toLowerCase());if(e.key===' ')panSpace=false});
 window.addEventListener('resize',()=>{resizePlay();sizeBoard()});
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(sizeBoard).observe($('sheet'));
 window.addEventListener('blur',unfocus);window.addEventListener('pagehide',unfocus);
