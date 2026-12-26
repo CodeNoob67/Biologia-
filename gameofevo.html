@@ -295,6 +295,7 @@ details{border-block:2px solid #deb879;padding:10px 0}summary{cursor:pointer}det
 <label>Długość kroku <output id="stepOut"></output><input id="step" type="range" min="1" max="50"></label>
 <label class="row"><input id="diag" type="checkbox"> Ruch po skosie (45°)</label>
 <label class="row"><input id="turn" type="checkbox"> Obracaj zgodnie z ruchem</label>
+<label>Gdzie jest ogon na rysunku?<select id="tail"><option value="-1">Wykryj najdłuższą wypustkę</option><option value="0">Na dole ↓</option><option value="2">Po prawej →</option><option value="4">Na górze ↑</option><option value="6">Po lewej ←</option></select></label>
 <small>Puść klawisz, aby zrobić krok. Puść dwa prostopadłe kierunki razem, aby ruszyć po skosie.</small>
 <label class="row"><input id="enabled" type="checkbox"> Jedzenie</label>
 <div id="foodControls"><label>Częstotliwość <output id="densityOut"></output><input id="density" type="range" min="0" max="10"></label>
@@ -785,8 +786,8 @@ function render(){
  use(playfield);stamp(waterBG,0,0);dots();
  for(let a of items()){
  let b=sprite(findModel(a.id||0)),v=pos(a);
- if(a===who()&&game.options.turn&&game.heading){
-  p.save();p.translate(v.x+.5,v.y+.5);p.rotate(game.heading*Math.PI/4);
+ let angle=a===who()&&game.options.turn?(game.heading+tailOffset())%8:0; if(angle){
+  p.save();p.translate(v.x+.5,v.y+.5);p.rotate(angle*Math.PI/4);
   p.drawImage(b.img,-b.cx-.5,-b.cy-.5);p.restore()
  }else stamp(b.img,v.x-b.cx,v.y-b.cy)
  }
@@ -829,7 +830,7 @@ let pending=null;
 function setupOptions(){
  const a=game.options||{};
  if(!Number.isInteger(game.heading)||game.heading<0||game.heading>7)game.heading=0;
- game.options={turn:a.turn===true,step:Number.isInteger(a.step)&&a.step>=1&&a.step<=50?a.step:2,diag:a.diag!==false,enabled:a.enabled===true,density:Number.isInteger(a.density)&&a.density>=0&&a.density<=10?a.density:5,foodColor:typeof a.foodColor==='string'&&/^#[a-f0-9]{6}$/i.test(a.foodColor)?a.foodColor:'#ffbb32'};
+ game.options={tail:[0,2,4,6].includes(a.tail)?a.tail:-1,turn:a.turn===true,step:Number.isInteger(a.step)&&a.step>=1&&a.step<=50?a.step:2,diag:a.diag!==false,enabled:a.enabled===true,density:Number.isInteger(a.density)&&a.density>=0&&a.density<=10?a.density:5,foodColor:typeof a.foodColor==='string'&&/^#[a-f0-9]{6}$/i.test(a.foodColor)?a.foodColor:'#ffbb32'};
  for(let k of Object.keys(game.options)){
   let el=$(k),flag=typeof game.options[k]==='boolean';
   el[flag?'checked':'value']=game.options[k];
@@ -890,6 +891,19 @@ function keyRelease(k){
  const pair=[...held].filter(b=>dirs[b][0]*dirs[k][0]+dirs[b][1]*dirs[k][1]===0);
  if(!game.options.diag||!pair.length){nudge(k);return}
  pending={k,pair,at:performance.now(),timer:setTimeout(()=>{pending=null;nudge(k)},90)}
+}
+
+function tailOffset(){
+ if(game.options.tail!==-1)return game.options.tail;
+ let score=[0,0,0,0],limit=game.diameter/2;
+ game.models[0].pixels.forEach((v,i)=>{
+  if(!v)return;
+  let x=i%N-M,y=floor(i/N)-M,r=dist(x,y);
+  if(r<=limit)return;
+  let k=abs(x)>abs(y)?(x>0?1:3):(y>0?0:2);
+  score[k]+=(r-limit)**3
+ });
+ return 2*score.indexOf(max(...score))
 }
 
 const icons={
