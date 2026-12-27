@@ -295,15 +295,31 @@
           <div class="field">
             <label>Ikonka — własna kolekcja</label>
             <div style="display:flex;gap:5px">
-<input id="letterIcon" class="emojiSearch" style="min-width:0;text-align:center;border-style:dashed" maxlength="1" placeholder="S" aria-label="Litera">
-<button class="btn" id="setLetter">Wstaw</button>
-<button class="btn" id="paintIcon">Rysuj</button>
+<button class="btn" id="openLetter" style="flex:1">Litera</button>
+<dialog id="letterBox" style="margin:auto;background:#151e2b;color:white;border:1px solid #46566b;border-radius:16px;padding:18px;width:min(400px,94vw);max-height:92dvh;overflow:auto">
+<style>
+#letterBox::backdrop{background:#030712bb}
+#letterPad{display:block;width:min(100%,45dvh);height:auto;margin:14px auto;border-radius:50%;outline:3px solid #66758a;touch-action:none;cursor:grab}
+#letterPad:active{cursor:grabbing}
+#letterBox footer{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px}
+</style>
+<strong>Edytor litery</strong>
+<input class="emojiSearch" style="margin-top:12px;text-align:center;font-size:24px" id="letterIcon" maxlength="1" placeholder="S" aria-label="Litera">
+<canvas id="letterPad" width="512" height="512"></canvas>
+<div style="text-align:center;font-size:13px;margin-bottom:12px">Przeciągnij literę w kole</div>
+<label>Rozmiar litery · <output id="letterValue"></output>
+<input id="letterScale" type="range" min="5" max="150" style="width:100%"></label>
+<footer><button class="btn" id="centerLetter">Wyśrodkuj</button>
+<button class="btn" id="cancelLetter">Anuluj</button>
+<button class="btn" style="background:#2461bd" id="setLetter">Zastosuj</button></footer>
+</dialog>
+<button class="btn" id="paintIcon" style="flex:1">Rysuj</button>
 </div>
 <dialog id="paintBox" style="margin:auto;background:#151e2b;color:white;border:1px solid #46566b;border-radius:16px;padding:16px;width:min(460px,94vw);max-height:92dvh;overflow:auto">
 <style>
 #paintBox::backdrop{background:#030712bb}
 #paintBox section{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:10px 0}
-#paintBox canvas{width:min(100%,52dvh);height:auto;display:block;margin:auto;touch-action:none;cursor:crosshair;background:repeating-conic-gradient(#394457 0 25%,#30394b 0 50%) 0/24px 24px}
+#paintBox canvas{border-radius:50%;outline:2px solid #66758a;width:min(100%,52dvh);height:auto;display:block;margin:auto;touch-action:none;cursor:crosshair;background:repeating-conic-gradient(#394457 0 25%,#30394b 0 50%) 0/24px 24px}
 #paintBox label{display:flex;align-items:center;gap:5px}
 </style>
 <strong>Rysuj ikonkę</strong>
@@ -563,6 +579,22 @@
 
 
 
+  function isLetter(value){return typeof value==='string' && /^[\p{L}\p{N}]$/u.test(value)}
+  function drawLetter(canvas,value,layout){
+    const c=canvas.getContext('2d'),s=canvas.width;
+    c.clearRect(0,0,s,s);
+    if(!value)return;
+    c.font='bold '+(s*layout.size/100)+'px Arial, sans-serif';
+    c.fillStyle='white';
+    const m=c.measureText(value);
+    c.fillText(value,s*layout.x+(m.actualBoundingBoxLeft-m.actualBoundingBoxRight)/2,
+      s*layout.y+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2);
+  }
+  function fullIcon(icon,child){
+    icon.style.cssText='position:absolute;inset:0;border-radius:50%;overflow:hidden;filter:none';
+    child.style.cssText='display:block;width:100%;height:100%';
+    icon.append(child);
+  }
   function render(){
     nodesLayer.innerHTML='';
     svg.innerHTML='';
@@ -599,7 +631,10 @@
         icon.className='nodeIcon'+(customId?' customIcon':'');
         if(customId && CUSTOM_ICONS[customId]) icon.innerHTML=CUSTOM_ICONS[customId];
         else if(n.icon.startsWith('data:image/png;base64,')){
-          const img=document.createElement('img');img.src=n.icon;img.style.cssText='display:block;width:1em;height:1em';icon.append(img);
+          const img=document.createElement('img');img.src=n.icon;fullIcon(icon,img);
+        } else if(n.letterLayout){
+          const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
+          drawLetter(canvas,n.icon,n.letterLayout);fullIcon(icon,canvas);
         } else icon.textContent=n.icon;
         icon.style.fontSize=((n.iconSize ?? 5) * 8 + 8)+'px';
         el.appendChild(icon);
@@ -703,6 +738,7 @@
       const n=nodeById(selected.id); if(!n)return;
       $('#nodeName').value=n.name; $('#nodeSize').value=n.size; $('#sizeValue').textContent=n.size;
       $('#borderWidth').value=n.borderWidth; $('#nodeX').value=n.x; $('#nodeY').value=n.y;
+      $('#emojiSize').parentElement.style.display=(n.letterLayout||n.icon?.startsWith('data:image/png;base64,'))?'none':'';
       if($('#emojiSize')){ const es=n.iconSize ?? lastEmojiSize; $('#emojiSize').value=es; $('#emojiSizeValue').textContent=es; }
     }
     if(selected?.type==='edge'){
@@ -1188,7 +1224,7 @@ function escapeHtml(v) {
       b.onclick=()=>{
         if(selected?.type!=='node')return;
         const n=nodeById(selected.id); if(!n)return;
-        n.icon=emoji; if(n.iconSize==null)n.iconSize=lastEmojiSize; render(); pushHistory(); autoSave();
+        delete n.letterLayout; n.icon=emoji; if(n.iconSize==null)n.iconSize=lastEmojiSize; render(); pushHistory(); autoSave();
       };
       grid.appendChild(b);
     });
@@ -1198,9 +1234,51 @@ function escapeHtml(v) {
     const letter=$('#letterIcon'), current=()=>selected?.type==='node' && nodeById(selected.id);
     function apply(value){
       const n=current(); if(!n)return;
-      n.icon=value; render(); pushHistory(); persistProject(true);
+      if(value.startsWith('data:image/png;base64,'))delete n.letterLayout; n.icon=value; render(); pushHistory(); persistProject(true);
     }
-    $('#setLetter').onclick=()=>{if(letter.value.trim())apply(letter.value.trim())};
+    const editor=$('#letterBox'),preview=$('#letterPad'),scaleInput=$('#letterScale');
+    document.body.append(editor);
+    editor.onkeydown=e=>e.stopPropagation();
+    editor.onwheel=e=>e.stopPropagation();
+    let layout,move;
+    function refreshLetter(){
+      layout.size=+scaleInput.value;
+      $('#letterValue').textContent=layout.size+'%';
+      $('#setLetter').disabled=!letter.value.trim();
+      drawLetter(preview,letter.value.trim(),layout);
+    }
+    $('#openLetter').onclick=()=>{
+      const n=current();if(!n)return;
+      const existing=isLetter(n.icon);
+      letter.value=existing?n.icon:'S';
+      layout=existing&&n.letterLayout?{...n.letterLayout}:{x:.5,y:.5,size:existing?Math.min(150,Math.round(100*((n.iconSize??5)*8+8)/Math.max(1,n.size-2*n.borderWidth))):85};
+      scaleInput.value=layout.size;
+      preview.style.backgroundColor=n.color;
+      preview.style.backgroundImage=n.image?'url("'+n.image+'")':'none';
+      preview.style.backgroundSize='cover';preview.style.backgroundPosition='center';
+      preview.style.outlineColor=n.border;
+      move=null;refreshLetter();editor.showModal();letter.select();
+    };
+    scaleInput.oninput=letter.oninput=refreshLetter;
+    $('#centerLetter').onclick=()=>{layout.x=layout.y=.5;refreshLetter()};
+    preview.onpointerdown=e=>{
+      if(move||e.button!==0)return;
+      move={id:e.pointerId,x:e.clientX,y:e.clientY,start:{...layout}};
+      preview.setPointerCapture(e.pointerId);
+    };
+    preview.onpointermove=e=>{
+      if(move?.id!==e.pointerId)return;
+      const width=preview.getBoundingClientRect().width;
+      const x=move.start.x+(e.clientX-move.x)/width-.5,y=move.start.y+(e.clientY-move.y)/width-.5;
+      const factor=Math.max(1,2*Math.hypot(x,y));
+      layout.x=.5+x/factor;layout.y=.5+y/factor;refreshLetter();
+    };
+    preview.onlostpointercapture=()=>move=null;
+    $('#cancelLetter').onclick=()=>editor.close();
+    $('#setLetter').onclick=()=>{
+      if(!letter.value.trim())return;
+      current().letterLayout={...layout};apply(letter.value.trim());editor.close();
+    };
     letter.onkeydown=e=>{if(e.key==='Enter')$('#setLetter').click()};
     document.body.append(box);
     box.onkeydown=e=>e.stopPropagation();
@@ -1214,7 +1292,8 @@ function escapeHtml(v) {
       if(n.icon?.startsWith('data:image/png;base64,')){
         const img=new Image();img.src=n.icon;await img.decode();g.drawImage(img,0,0,N,N);
       }
-      box.showModal();
+      pad.style.background=n.image?'center / cover url("'+n.image+'")':n.color;
+      pad.style.outlineColor=n.border;box.showModal();
     };
     $('#cancelPaint').onclick=()=>box.close();
     $('#applyPaint').onclick=()=>{apply(pad.toDataURL());box.close()};
@@ -1235,7 +1314,7 @@ function escapeHtml(v) {
       const fill=new Uint32Array(rgba.buffer)[0];if(old===fill)return;
       const q=[seed];
       while(q.length){
-        const i=q.pop();if(pixels[i]!==old)continue;
+        const i=q.pop();if(pixels[i]!==old || (i%N+.5-N/2)**2+(Math.floor(i/N)+.5-N/2)**2>(N/2)**2)continue;
         pixels[i]=fill;
         if(i%N)q.push(i-1);if(i%N<N-1)q.push(i+1);
         q.push(i-N,i+N);
@@ -1284,7 +1363,7 @@ $('#emojiSearch').addEventListener('input',renderEmojiPicker);
   $('#emojiClear').onclick=()=>{
     if(selected?.type!=='node')return;
     const n=nodeById(selected.id); if(!n)return;
-    n.icon=''; render(); pushHistory(); autoSave();
+    delete n.letterLayout; n.icon=''; render(); pushHistory(); autoSave();
   };
   renderEmojiPicker();
 
